@@ -1,0 +1,43 @@
+name: muse-ruler-b-test
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_url:
+        description: "presigned bundle GET URL"
+        required: true
+      result_put_url:
+        description: "presigned result PUT URL"
+        required: true
+      key:
+        description: "dataset key"
+        required: false
+        default: "ruler_b_60"
+jobs:
+  ruler_b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch bundle
+        run: |
+          curl -sS -o bundle.tar.gz "${{ inputs.bundle_url }}"
+          mkdir -p work && tar -xzf bundle.tar.gz -C work
+          ls -la work
+      - name: Install scorer deps
+        run: pip install -q unidecode==1.4.0
+      - name: Score 60 segments
+        run: |
+          cd work
+          python3 ruler_b_score.py ruler_b_dataset.json ../result.json
+          cat ../result.json
+      - name: Return result
+        run: |
+          for i in 1 2 3 4 5; do
+            if curl -sS -T result.json "${{ inputs.result_put_url }}"; then
+              echo "PUT ok (attempt $i)"
+              exit 0
+            fi
+            echo "PUT failed (attempt $i/5)"
+            [ "$i" -lt 5 ] && sleep $((i*10))
+          done
+          echo "PUT failed after 5 attempts - result stays in run logs (dispatch recovers via log fallback)"
+          exit 1
